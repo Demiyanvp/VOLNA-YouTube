@@ -1,0 +1,93 @@
+name: Publish VOLNA release
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/release-tag']
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag (for example, v1.1.2)'
+        required: true
+        type: string
+
+concurrency:
+  group: volna-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: write
+    steps:
+      - name: Prepare release assets and notes
+        id: prepare
+        shell: bash
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/volna-source"
+          out="$RUNNER_TEMP/volna-release"
+          remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          mkdir -p "$src" "$out"
+          git -C "$src" init --quiet
+          git -C "$src" fetch --quiet --depth=1 --no-tags "$remote" "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            tag="$REQUESTED_TAG"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="$(git -C "$src" show "$GITHUB_SHA:.github/release-tag")"
+          fi
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo 'Expected a version tag such as v1.1.2.' >&2
+            exit 1
+          fi
+          git -C "$src" fetch --quiet --depth=1 "$remote" "refs/tags/$tag:refs/tags/$tag"
+          git -C "$src" show "refs/tags/$tag:volna-youtube.user.js" > "$out/volna-youtube.user.js"
+          git -C "$src" show "$GITHUB_SHA:docs/volna-preview.png" > "$out/volna-preview.png"
+          test "$(awk '/^\/\/ @version[[:space:]]/ {print $3; exit}' "$out/volna-youtube.user.js")" = "${tag#v}"
+          node --check "$out/volna-youtube.user.js"
+
+          cat > "$out/notes.md" <<EOF_NOTES
+          **VOLNA — это плеер для YouTube в виде пользовательского скрипта.** Он добавляет свой интерфейс с поиском, очередью, избранным, историей и нижней панелью управления. Видео и звук воспроизводит штатный плеер YouTube.
+
+          ## Как установить
+
+          1. Установите **Tampermonkey** или **Violentmonkey**.
+          2. Нажмите **[Установить VOLNA ${tag#v}](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$tag/volna-youtube.user.js)** и подтвердите установку в менеджере. Если открывается исходный код, скачайте **volna-youtube.user.js** из вложений ниже и импортируйте файл в менеджер.
+          3. Откройте YouTube или обновите вкладку. Если VOLNA уже установлена, замените старую копию, чтобы две версии не работали одновременно.
+
+          ## Как выглядит VOLNA
+
+          ![Интерфейс VOLNA: видео в центре, очередь справа, управление воспроизведением снизу](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/volna-preview.png)
+
+          *Скриншот с демонстрационными данными. Очередь открыта, а видео остаётся видимым.*
+          EOF_NOTES
+
+          git -C "$src" show "refs/tags/$tag:CHANGELOG.md" | awk -v version="${tag#v}" '/^## / { section = ($2 == version); next } section' > "$out/changes.md"
+          if grep -q '[^[:space:]]' "$out/changes.md"; then
+            printf '\n## Что изменилось в %s\n\n' "${tag#v}" >> "$out/notes.md"
+            cat "$out/changes.md" >> "$out/notes.md"
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/volna-release"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq '.url' 2>/dev/null; then
+            echo 'Release already exists. Leaving it unchanged.'
+            exit 0
+          fi
+          gh release create "$TAG" \
+            "$out/volna-youtube.user.js" "$out/volna-preview.png" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "VOLNA ${TAG#v} — плеер для YouTube" --notes-file "$out/notes.md"

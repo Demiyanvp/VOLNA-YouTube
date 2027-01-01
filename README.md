@@ -2,7 +2,11 @@
 
 VOLNA — русскоязычный пользовательский скрипт, который добавляет на YouTube свой интерфейс с очередью, избранным, историей и нижней панелью управления. Видео и звук воспроизводит штатный плеер YouTube.
 
-**[Установить VOLNA](https://raw.githubusercontent.com/Demiyanvp/VOLNA-YouTube/main/volna-youtube.user.js)** · [Что изменилось](CHANGELOG.md)
+**[Установить VOLNA](https://raw.githubusercontent.com/Demiyanvp/VOLNA-YouTube/main/volna-youtube.user.js)** · [Скачать из Releases](https://github.com/Demiyanvp/VOLNA-YouTube/releases/latest) · [Что изменилось](CHANGELOG.md)
+
+![VOLNA: видео в центре, открытая очередь справа и управление воспроизведением снизу](docs/volna-preview.png)
+
+*Интерфейс VOLNA на демонстрационных данных.*
 
 ## Установка
 
